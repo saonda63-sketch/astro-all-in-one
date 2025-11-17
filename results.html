@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Astrologer — Prediction</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="description" content="Client‑side astrologer prediction view with shareable deep links.">
+  <style>
+    .card{ @apply bg-white rounded-2xl shadow p-5; }
+    .spinner{width:24px;height:24px;border:3px solid #cbd5e1;border-top-color:#0f172a;border-radius:50%;animation:spin 1s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-50 to-white text-slate-900">
+  <main class="max-w-3xl mx-auto p-6">
+    <header class="mb-6">
+      <h1 class="text-3xl font-bold tracking-tight">Prediction</h1>
+      <p class="text-slate-600">This page renders predictions fully on the client using demo rules. No server required.</p>
+    </header>
+
+    <section class="card">
+      <h2 class="text-xl font-semibold">Result</h2>
+      <div id="resultbox" class="mt-3 p-3 rounded-xl border bg-slate-50 whitespace-pre-wrap text-sm min-h-[3rem]">
+        <span class="spinner inline-block align-middle"></span> Preparing...
+      </div>
+      <div class="mt-4 flex gap-3">
+        <a id="edit" class="rounded-2xl px-4 py-2 border shadow inline-block">Edit Details</a>
+        <button id="copy" class="rounded-2xl px-4 py-2 border shadow">Copy Link</button>
+        <span id="copied" class="text-green-600 self-center hidden">Copied!</span>
+      </div>
+    </section>
+
+    <section class="card mt-6">
+      <h3 class="text-lg font-semibold">Payload</h3>
+      <pre id="payloadbox" class="mt-3 p-3 rounded-xl border bg-slate-50 overflow-auto text-xs">...</pre>
+    </section>
+  </main>
+
+  <script>
+    function qsp(){ return new URLSearchParams(location.search); }
+    function get(k){ return qsp().get(k) || ""; }
+    function combineDateTime(dateStr, timeStr){
+      if(!dateStr){ return {local: "", iso: ""}; }
+      const time = timeStr || "00:00";
+      const local = dateStr + " " + time;
+      let iso = ""; try { iso = new Date(dateStr + "T" + time + ":00").toISOString(); } catch(e){}
+      return {local, iso};
+    }
+    function payloadFromQuery(){
+      const dt = combineDateTime(get("dob"), get("tob"));
+      return {
+        name: get("name") || null,
+        gender: get("gender") || null,
+        birth: {
+          date: get("dob") || null,
+          time: get("tob") || null,
+          datetime_local: dt.local || null,
+          datetime_iso: dt.iso || null,
+          timezone: get("tz") || null,
+          lat: get("lat") ? Number(get("lat")) : null,
+          lon: get("lon") ? Number(get("lon")) : null,
+          place: get("place") || null,
+        },
+        method: (get("method") === "custom") ? (get("custom_method") || "custom") : (get("method") || "shailendra-jha"),
+        meta: { source: "All-in-one GH Pages v1", opened_at: new Date().toISOString() }
+      };
+    }
+
+    function sunSign(dateStr){
+      if(!dateStr) return "";
+      const d = new Date(dateStr + "T00:00:00Z");
+      const m = d.getUTCMonth()+1, day = d.getUTCDate();
+      const cuts = [
+        ["Capricorn",1,19],["Aquarius",2,18],["Pisces",3,20],["Aries",4,19],["Taurus",5,20],["Gemini",6,20],
+        ["Cancer",7,22],["Leo",8,22],["Virgo",9,22],["Libra",10,22],["Scorpio",11,21],["Sagittarius",12,21],["Capricorn",12,31]
+      ];
+      for (const [sign, cm, cd] of cuts){ if ((m < cm) || (m==cm && day <= cd)) return sign; }
+      return "Sagittarius";
+    }
+
+    function numerologyScore(dateStr, timeStr){
+      // simple digital root on yyyymmdd + hhmm
+      const digits = (dateStr||"").replace(/-/g,"") + (timeStr||"").replace(/:/g,"");
+      if(!digits) return 0;
+      let sum = 0; for (const ch of digits) sum += Number(ch||0);
+      while (sum > 9) { let s=0; for (const c of (""+sum)) s += Number(c); sum=s; }
+      return sum; // 1..9
+    }
+
+    function methodHint(method){
+      method = (method||"").toLowerCase();
+      if (method.includes("shailendra")) return "Emphasize Saturn discipline, risk controls, and multi-planet trigger windows.";
+      if (method.includes("pvnr")) return "Correlate dasha periods with live transits; act in overlap windows for precision.";
+      return "Follow your saved framework; journal signals and validate against outcomes.";
+    }
+
+    function weekday(d){ try{ return new Date(d + "T00:00:00Z").toLocaleDateString(undefined,{weekday:'long'}); }catch(_){return "";} }
+
+    function buildDemoPrediction(p){
+      const ss = sunSign(p.birth.date);
+      const num = numerologyScore(p.birth.date, p.birth.time);
+      const w = weekday(p.birth.date);
+      const mh = methodHint(p.method);
+      const bullets = [
+        ss ? `Sign focus: ${ss}` : "",
+        w ? `Born on a ${w}: leverage that day's planetary flavor for weekly planning.` : "",
+        num ? `Personal number ${num}: optimize starts on ${[1,2,3,4,5,6,7,8,9][(num-1)]}‑vibration days.` : "",
+        mh
+      ].filter(Boolean);
+      const intro = `🔮 Prediction for ${p.name || "User"}\nMethod: ${p.method}`;
+      const body = bullets.map(b => "• " + b).join("\n");
+      const footer = "\nNote: Client‑side demo logic. Plug in your engine when ready.";
+      return intro + "\n\n" + body + footer;
+    }
+
+    function indexBase(){ return location.origin + location.pathname.replace(/\/results\.html$/, "") + "index.html"; }
+
+    (function(){
+      const payload = payloadFromQuery();
+      document.getElementById("payloadbox").textContent = JSON.stringify(payload, null, 2);
+      document.getElementById("resultbox").textContent = buildDemoPrediction(payload);
+      const edit = document.getElementById("edit");
+      const params = location.search; // preserve inputs
+      edit.href = indexBase() + params;
+
+      const copyBtn = document.getElementById("copy");
+      const copied = document.getElementById("copied");
+      copyBtn.addEventListener("click", async ()=>{
+        await navigator.clipboard.writeText(location.href);
+        copied.classList.remove("hidden");
+        setTimeout(()=>copied.classList.add("hidden"), 1500);
+      });
+    })();
+  </script>
+</body>
+</html>
